@@ -107,6 +107,7 @@ function Test-Computer {
     if ($memory -ge 15) { Send 'memory' 'ok' 'memoryOk' @($memory) } else { Send 'memory' 'warn' 'memoryLow' @($memory) }
 
     Send 'disk' 'running' 'working'
+    # Windows allows 260 characters, and Python's own files below this folder take up to 148.
     if ($Root.Length -gt 110) { Stop-Step 'disk' 'folderLong' }
     try {
         $probe = Join-Path $Root ('.write-test-' + [guid]::NewGuid().ToString('N'))
