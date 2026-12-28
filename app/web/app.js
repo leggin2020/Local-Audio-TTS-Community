@@ -25,7 +25,10 @@ const state = {
   clip: null,                // the clip shown in the result card
   history: [],
   resNotice: '',
+  mood: store.get('mood') || 'natural',
 };
+const MOODS = ['natural', 'happy', 'excited', 'tender', 'calm', 'sad', 'angry', 'surprised', 'whisper', 'plain'];
+if (!MOODS.includes(state.mood)) state.mood = 'natural';
 
 /* ---------- small helpers ---------- */
 
@@ -147,6 +150,7 @@ function setConn(next) {
   if (before !== next && next === 'ready') {
     say(t('liveReady'));
     renderVoices(); // cloned voices may have been read while the model loaded
+    prepare(state.mood);
     if (before === 'loading') loadVoices().catch(() => {});
   }
   renderStatus();
@@ -199,6 +203,7 @@ function setVoice(id) {
   const v = voiceById(id);
   if (v && !isClone(id)) store.set('voice.' + v.language, id);
   renderSpeaking();
+  prepare(state.mood);
 }
 function voiceRadio(v) {
   return el('input', { type: 'radio', name: 'voice', value: v.id, checked: v.id === state.voice && !state.creating, onchange: () => {
@@ -312,6 +317,69 @@ function renderCount() {
   $('count').title = t('countLabel', { n: num(n), max: num(max) });
   $('count').classList.toggle('over', n > max);
 }
+/* ---------- moods and tags ---------- */
+
+const picked = () => { const s = $('script'); return s.selectionStart !== s.selectionEnd && s.value.slice(s.selectionStart, s.selectionEnd).trim() ? s : null; };
+function renderMoods() {
+  const part = !!picked();
+  $('moodFor').textContent = t(part ? 'moodPart' : 'moodAll');
+  if ($('moods').dataset.lang !== uiLang) {
+    $('moods').dataset.lang = uiLang;
+    $('moods').replaceChildren(...MOODS.map((id) => el('button', { type: 'button', class: 'chip', 'data-mood': id,
+      onmousedown: (e) => e.preventDefault(), onclick: () => chooseMood(id) }, I18N[uiLang].moods[id]))); // the text keeps its selection
+  }
+  for (const b of $('moods').children) {
+    b.setAttribute('aria-pressed', String(!part && b.dataset.mood === state.mood));
+    b.hidden = part && b.dataset.mood === 'plain';
+  }
+}
+function chooseMood(id) {
+  const box = picked(), tag = I18N[uiLang].tags[id];
+  if (box) {
+    const raw = box.value.slice(box.selectionStart, box.selectionEnd), words = raw.trim(), at = box.selectionStart + raw.indexOf(words);
+    typeIn(box, `[${tag}]${words}[/${tag}]`, at, at + words.length);
+  } else {
+    state.mood = id;
+    store.set('mood', id);
+  }
+  renderMoods();
+  prepare(id);
+}
+function insertTag(id) {
+  const box = $('script'), at = box.selectionEnd, tag = `[${I18N[uiLang].tags[id]}]`;
+  typeIn(box, (at && !/\s/.test(box.value[at - 1]) ? ' ' : '') + tag + (/\s/.test(box.value[at] || '') ? '' : ' '), at, at);
+  if (id === 'laugh') prepare('happy');
+}
+/** As if it had been typed, so that Ctrl+Z undoes it. */
+function typeIn(box, text, from, to) {
+  box.focus();
+  box.setSelectionRange(from, to);
+  if (!document.execCommand('insertText', false, text)) {
+    box.setRangeText(text, from, to, 'end');
+    box.dispatchEvent(new Event('input'));
+  }
+}
+/** Have the server make the voice's mood now, so that it is ready when the text is. Only the last one asked
+    for matters: somebody trying one voice after another must not leave a queue behind. */
+let prepareTimer, prepareNow = false, prepareNext = null;
+function prepare(mood) {
+  prepareNext = mood;
+  clearTimeout(prepareTimer);
+  if (!prepareNow) prepareTimer = setTimeout(prepareLast, 400);
+}
+async function prepareLast() {
+  const mood = prepareNext, voice = voiceById(state.voice);
+  if (state.conn !== 'ready' || state.gen || !voice || mood === 'plain') return;
+  prepareNow = true;
+  prepareNext = null;
+  const slow = setTimeout(() => { $('moodNote').textContent = t('moodPreparing', { voice: voice.name }); }, 250);
+  try { await post('/api/prepare', { voice: voice.id, mood, strength: $('strength').value }); } catch { /* speaking says what is wrong */ }
+  clearTimeout(slow);
+  $('moodNote').textContent = '';
+  prepareNow = false;
+  if (prepareNext) prepare(prepareNext);
+}
+
 function readSeed() {
   if (document.querySelector('[name=seedMode]:checked').value === 'random') return null;
   const raw = $('seed').value.trim(), seed = Number(raw);
@@ -357,7 +425,8 @@ async function generate() {
 
   let failure = '';
   try {
-    const response = await post('/api/speak', { text, voice: voice.id, language: lang, seed }, gen.abort.signal);
+    const options = { mood: state.mood, strength: $('strength').value, pauses: $('pauses').value, breaths: $('breaths').checked };
+    const response = await post('/api/speak', { text, voice: voice.id, language: lang, seed, ...options }, gen.abort.signal);
     await readLines(response, (m) => receive(gen, m));
     if (!clip.stats) failure = t('errLost');
   } catch (e) {
@@ -411,15 +480,25 @@ function receive(gen, m) {
     clip.rate = m.sampleRate;
     gen.segments = m.segments;
     gen.started = true;
+    gen.tags = m.tags || [];
+    if (gen.tags.length) { // the words without their mood tags
+      clip.text = gen.tags.reduceRight((text, [from, to]) => text.slice(0, from) + text.slice(to), clip.text);
+      words = null;
+      renderResult();
+    }
+    renderResState();
+  } else if (m.type === 'preparing') {
+    gen.preparing = true;
     renderResState();
   } else if (m.type === 'audio') {
+    if (gen.preparing) { gen.preparing = false; renderResState(); }
     const first = !clip.length;
     clip.append(base64ToInt16(m.pcm));
     if (player.clip === clip) player.pump();
     if (first) renderTransport(); // there is something to pause and seek now
     requestDraw();
   } else if (m.type === 'marks') {
-    clip.setMarks(m.segment, m.marks);
+    clip.setMarks(m.segment, m.marks.map(([from, to, ...times]) => [untagged(gen, from), untagged(gen, to), ...times]));
     if (m.segment + 1 !== gen.part) { gen.part = m.segment + 1; renderResState(); }
     requestDraw();
   } else if (m.type === 'done') {
@@ -427,6 +506,9 @@ function receive(gen, m) {
     clip.notices = m.notices || [];
   } else if (m.type === 'error') throw new Error(fromServer(m.message));
 }
+
+/** A place in the text sent, in the text shown. */
+const untagged = (gen, at) => at - gen.tags.reduce((cut, [from, to]) => cut + Math.max(0, Math.min(at, to) - from), 0);
 
 /* ---------- result card ---------- */
 
@@ -468,7 +550,7 @@ function renderResState() {
   const clip = state.clip, gen = state.gen, tag = $('resState');
   let text = '';
   if (gen && gen.clip === clip)
-    text = !gen.started ? t('resWaiting') : gen.segments > 1 ? t('resPart', { n: num(Math.max(1, gen.part)), total: num(gen.segments) }) : t('resGenerating');
+    text = gen.preparing ? t('resPreparing') : !gen.started ? t('resWaiting') : gen.segments > 1 ? t('resPart', { n: num(Math.max(1, gen.part)), total: num(gen.segments) }) : t('resGenerating');
   else if (clip?.partial) text = t('resStopped');
   tag.textContent = text;
   tag.hidden = !text;
@@ -859,6 +941,7 @@ function setUiLang(code) {
 }
 function renderAll() {
   document.documentElement.lang = uiLang;
+  $('moodNote').textContent = '';
   for (const n of document.querySelectorAll('[data-i18n]')) n.textContent = t(n.dataset.i18n);
   for (const n of document.querySelectorAll('[data-i18n-label]')) n.setAttribute('aria-label', t(n.dataset.i18nLabel));
   for (const n of document.querySelectorAll('[data-i18n-placeholder]')) n.placeholder = t(n.dataset.i18nPlaceholder);
@@ -871,6 +954,7 @@ function renderAll() {
   renderLanguages();
   renderVoices();
   renderCount();
+  renderMoods();
   renderCreator();
   renderResult();
   renderHistory();
@@ -886,6 +970,18 @@ function wire() {
   on('closeCreator', 'click', () => setMode(state.cloned.length ? 'clone' : 'builtin'));
   on('script', 'input', () => { renderCount(); show('error', ''); });
   on('example', 'click', nextExample);
+  for (const b of document.querySelectorAll('[data-insert]')) {
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => insertTag(b.dataset.insert));
+  }
+  document.addEventListener('selectionchange', () => { if (document.activeElement === $('script')) renderMoods(); });
+  for (const [id, usual] of [['strength', 'normal'], ['pauses', 'natural']]) {
+    $(id).value = store.get(id) || usual;
+    if (!$(id).value) $(id).value = usual;
+    on(id, 'change', () => { store.set(id, $(id).value); if (id === 'strength') prepare(state.mood); });
+  }
+  $('breaths').checked = store.get('breaths') !== 'off';
+  on('breaths', 'change', () => store.set('breaths', $('breaths').checked ? 'on' : 'off'));
   on('go', 'click', generate);
   on('adviceClose', 'click', () => { $('advice').hidden = true; $('script').focus(); });
   for (const r of document.querySelectorAll('[name=seedMode]'))

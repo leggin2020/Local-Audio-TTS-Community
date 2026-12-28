@@ -97,7 +97,7 @@ class Skipping(unittest.TestCase):
         studio = engine.Engine()
         studio._tts, studio.state = self.Reader(), "ready"
         studio.builtin = [{"id": "lucia"}]
-        events = list(studio.speak(*studio.check(text, "lucia", "es", 1)))
+        events = list(studio.speak(*studio.check(text, "lucia", "es", 1, mood="plain")))
         self.assertFalse(studio.busy)
         return events
 

@@ -1,4 +1,4 @@
-"""Text handling around the engine: splitting long text, and lining the engine's words up with it.
+"""Text handling around the engine: [tags], splitting long text, and lining the engine's words up with it.
 
 The engine speaks at most 30 seconds a call, so long text is cut at sentence ends. It reports word
 times in the form it reads (numbers written out, Chinese as pinyin, Japanese as kana), so those
@@ -9,6 +9,8 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 from typing import NamedTuple
+
+from expression import PAUSES
 
 # Characters per call that stay comfortably under 30 seconds of speech.
 _ROOM = {"ja": 90, "zh": 80, "ko": 120}
@@ -30,6 +32,13 @@ class Segment(NamedTuple):
     start: int
     end: int
     pause: float  # seconds of silence after it
+    mood: str = "natural"
+    say: str = ""  # what to say instead of the text, for a laugh
+
+
+class Sound(NamedTuple):
+    kind: str  # pause, sigh or breath
+    seconds: float
 
 
 class Token(NamedTuple):
@@ -89,6 +98,116 @@ def _halves(text, start, end, room):
         yield start, end
 
 
+# [Tags] in the text, in English and Spanish. An unknown one is read aloud like any other text.
+_TAG = re.compile(r"\[([^\[\]\n]{1,30})\]")
+_MOODS = {
+    "natural": "natural normal neutral neutro",
+    "happy": "happy cheerful joyful feliz alegre contento contenta",
+    "excited": "excited emocionado emocionada entusiasmado entusiasmada",
+    "tender": "tender warm loving tierno tierna carinoso carinosa dulce",
+    "calm": "calm relaxed calmado calmada tranquilo tranquila sereno serena",
+    "sad": "sad triste",
+    "angry": "angry enojado enojada enfadado enfadada molesto molesta",
+    "surprised": "surprised sorprendido sorprendida",
+    "whisper": "whisper whispers whispering susurro susurra susurrando",
+}
+_MOOD_WORDS = {word: mood for mood, words in _MOODS.items() for word in words.split()}
+_SOUNDS = {"sigh": "sigh sighs suspiro suspira", "breath": "breath breathes inhales respiro respira"}
+_SOUND_WORDS = {word: kind for kind, words in _SOUNDS.items() for word in words.split()}
+_LAUGHS = set("laugh laughs laughing risa risas rie riendo".split())
+_PAUSE = re.compile(r"(short |long )?(?:pause|pausa)(?: (corta|larga))?(?: (\d{1,2}(?:[.,]\d{1,2})?) ?s?)?\Z")
+_LAUGH = {"es": "¡Ja, ja, ja!", "it": "Ah ah ah!", "ja": "あはは！", "ko": "하하하!", "zh": "哈哈哈！"}
+_LAUGHING = {"natural": "happy", "plain": "happy", "calm": "happy", "sad": "tender"}
+MAX_PAUSE = 10.0
+
+
+def tag(words):
+    """What a [tag] asks for: ("mood", name), ("laugh", ""), a Sound, or None if it isn't one of ours.
+    A closing tag, such as [/happy], is ("mood", "")."""
+    words = unicodedata.normalize("NFD", " ".join(words.split()).casefold())
+    words = "".join(c for c in words if not unicodedata.combining(c)).rstrip(".")
+    if words in _MOOD_WORDS:
+        return "mood", _MOOD_WORDS[words]
+    if words[:1] == "/" and words[1:].strip() in _MOOD_WORDS:
+        return "mood", ""
+    if words in _LAUGHS:
+        return "laugh", ""
+    if words in _SOUND_WORDS:
+        return Sound(_SOUND_WORDS[words], 0.75 if _SOUND_WORDS[words] == "sigh" else 0.38)
+    if found := _PAUSE.match(words):
+        if found[3]:
+            return Sound("pause", min(float(found[3].replace(",", ".")), MAX_PAUSE))
+        short, long = found[1] == "short " or found[2] == "corta", found[1] == "long " or found[2] == "larga"
+        return Sound("pause", 0.5 if short else 1.6 if long else 1.0)
+    return None
+
+
+def plan(text, language, mood="natural"):
+    """The whole performance in order: Segments to speak and Sounds between them."""
+    parts, at, now = [], 0, mood
+
+    def speak_until(end):
+        for segment in split(text[at:end], language):
+            parts.append(segment._replace(start=segment.start + at, end=segment.end + at, mood=now))
+
+    for found in _TAG.finditer(text):
+        asked = tag(found[1])
+        if asked is None:
+            continue
+        speak_until(found.start())
+        at = found.end()
+        if isinstance(asked, Sound):
+            if parts and isinstance(parts[-1], Segment):  # it takes the place of the usual pause
+                parts[-1] = parts[-1]._replace(pause=0.0 if asked.kind == "pause" else 0.15)
+            parts.append(asked)
+        elif asked[0] == "mood":
+            now = asked[1] or mood
+        else:
+            laugh = _LAUGH.get(language, "Ha ha ha!")
+            parts.append(Segment(found.start(), found.end(), 0.3, _LAUGHING.get(now, now), laugh))
+    speak_until(len(text))
+    return parts if any(isinstance(part, Segment) for part in parts) else []
+
+
+def mood_tags(text):
+    """Where the mood tags are, each with the space that would be left over without it."""
+    found = []
+    for mark in _TAG.finditer(text):
+        asked = tag(mark[1])
+        if asked and asked[0] == "mood":
+            start, end = mark.span()
+            if text[end : end + 1] == " " and (start == 0 or text[start - 1].isspace()):
+                end += 1
+            found.append((start, end))
+    return found
+
+
+def stops(text, segment):
+    """The punctuation marks that ask for a pause, in order."""
+    if segment.say:
+        return []
+    marks = []
+    for word in text[segment.start : segment.end].split():
+        for found in re.finditer(r"\.{2,}|[…—–;:,.!?，、；：。！？](?=[\"'”’»)\]」』）]*$)|[，、；：。！？]", word):
+            mark = "…" if found[0].startswith("..") else found[0].translate(_PLAIN)
+            if mark == "." and _ABBREVIATION.search(word):
+                continue
+            marks.append(mark)
+    return marks
+
+
+_PLAIN = str.maketrans("，、；：。！？–", ",,;:.!?—")
+
+
+def _pause(kind, spoken):
+    """How long to wait after a segment, by how it ends."""
+    if kind == "paragraph":
+        return PAUSES["\n"]
+    last = re.sub(r"[\"'”’»)\]」』）\s]+$", "", spoken)
+    last = "…" if last.endswith("..") else last[-1:].translate(_PLAIN)
+    return PAUSES.get(last, PAUSES[","])
+
+
 def split(text, language, room=None):
     """The text as Segments, each short enough for one engine call."""
     room = room or _ROOM.get(language, _ROOM_DEFAULT)
@@ -105,7 +224,6 @@ def split(text, language, room=None):
             before[1], before[2] = b, kind
         else:
             merged.append([a, b, kind])
-    pause = {"paragraph": 0.45, "sentence": 0.2, "phrase": 0.05}
     segments = []
     for a, b, kind in merged:
         while a < b and text[a].isspace():
@@ -113,9 +231,9 @@ def split(text, language, room=None):
         while b > a and text[b - 1].isspace():
             b -= 1
         if speakable(text[a:b]):
-            segments.append(Segment(a, b, pause[kind]))
+            segments.append(Segment(a, b, _pause(kind, text[a:b])))
         elif segments and kind == "paragraph":
-            segments[-1] = segments[-1]._replace(pause=pause[kind])
+            segments[-1] = segments[-1]._replace(pause=_pause(kind, ""))
     return segments
 
 

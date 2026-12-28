@@ -109,9 +109,9 @@ class Api:
                 raise RuntimeError(f"The server is not ready: {s['state']}: {s.get('error')}")
             time.sleep(0.5)
 
-    def stream(self, text, voice, language, seed=42):
+    def stream(self, text, voice, language, seed=42, **options):
         """Yield events as they arrive. Closing the generator drops the connection."""
-        body = {"text": text, "voice": voice, "language": language, "seed": seed}
+        body = {"text": text, "voice": voice, "language": language, "seed": seed, **options}
         conn, r = self.open("POST", "/api/speak", body)
         try:
             if r.status != 200:
@@ -126,9 +126,9 @@ class Api:
             r.close()
             conn.close()
 
-    def speak(self, text, voice, language, seed=42):
+    def speak(self, text, voice, language, seed=42, **options):
         clip, t0, parts = Clip(text), time.perf_counter(), []
-        for e in self.stream(text, voice, language, seed):
+        for e in self.stream(text, voice, language, seed, **options):
             clip.events.append(e)
             kind = e["type"]
             if kind == "start":

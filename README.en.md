@@ -14,6 +14,8 @@ community. The speech is made by [NeuTTS Mini 1](https://huggingface.co/neuphoni
 
 - **Read text aloud** in English, Spanish, French, German, Italian, Portuguese, Japanese, Korean and Chinese. Audio starts
   in less than a tenth of a second, and each word lights up as it is read.
+- **Give it emotion.** Pick a mood (happy, excited, tender, calm, sad, angry, surprised or whisper) for the whole text or for
+  one sentence, and add pauses, sighs and laughs wherever you like.
 - **Clone a voice** from 5 to 8 seconds of speech, with the microphone or a WAV or MP3 file. Cloned voices are saved on your
   PC.
 - **Work with long text**, up to 5,000 characters, which is about 6 minutes of audio.
@@ -75,6 +77,23 @@ also open `Install.bat` later to repair the installation.
 Open the **Local Audio TTS** shortcut on the desktop, or `Start Local Audio TTS.bat`. The app opens at
 <http://127.0.0.1:7869>. Keep the black window open while you use it and close it to stop.
 
+### Emotion, pauses and laughs
+
+- **Mood.** Press one under the text and it applies to all of it. Select a sentence first and it applies only to that.
+- **Insert.** The **Pause**, **Sigh** and **Laugh** buttons put a tag where the cursor is.
+- **Typing it.** You can also type the tags, in English or Spanish:
+
+  ```text
+  [surprised] We won? [happy] I can't believe it! [pause 1s] [tender] Thank you for everything. [sigh] [/tender]
+  ```
+
+  A mood lasts until the next one, or until you close it, as in `[happy]Hello![/happy]`.
+- **Advanced.** The strength of the mood, shorter or longer pauses, and soft breaths between sentences.
+
+The first time you use a voice in a mood, the app takes about 3 seconds to prepare it; after that it is instant. It works with
+your cloned voices too. Moods change the melody, pace and brightness of the voice: they bring a reading to life, but they don't
+replace an actor. Sighs and breaths are sounds the app adds. **Original** leaves the voice as the model makes it.
+
 ### Clone a voice
 
 ![The three steps to clone a voice](docs/images/clone-en.png)
@@ -115,7 +134,7 @@ Measured on a 4-core Intel Core i5-1035G1 with 16 GB of RAM and no graphics card
 |---|---|
 | First sound | 0.04 to 0.08 seconds |
 | Speed | 8 to 12 times faster than real time; 6 to 11 in Japanese, Korean and Chinese |
-| Memory | About 320 MB in everyday use, up to 470 MB after using all 22 voices |
+| Memory | About 320 MB in everyday use, up to 480 MB after using many voices and moods |
 
 It uses 4 processor threads. To leave more room for other programs, run `"Start Local Audio TTS.bat" --threads 2`, which keeps
 about 90% of the speed.
@@ -156,10 +175,11 @@ This project belongs to the community and all help is welcome: ideas, bug report
    [issue](https://github.com/leggin2020/Local-Audio-TTS-Community/issues).
 2. To contribute code, fork the repository, create a branch and send a pull request that explains what changes and why.
 3. Give your commits a title anyone can understand: it appears under **What's new** when the app announces the version.
-4. Run the tests before you send it. The first needs nothing else, the second uses the running app and the third needs git:
+4. Run the tests before you send it. The first two need nothing else, the third uses the running app and the fourth needs git:
 
 ```powershell
 .venv\Scripts\python.exe tests\test_text.py
+.venv\Scripts\python.exe tests\test_expression.py
 .venv\Scripts\python.exe tests\test_api.py
 .venv\Scripts\python.exe tests\test_update.py
 ```
@@ -168,7 +188,7 @@ Everything that lands on this repository's `main` branch is offered as an update
 
 | Folder | Contents |
 |---|---|
-| `app\` | Server (Python standard library), speech engine, text handling and updates |
+| `app\` | Server (Python standard library), speech engine, emotion (`expression.py`), text and updates |
 | `app\web\` | Interface in HTML, CSS and JavaScript, with no dependencies |
 | `installer\` | Installer: window, steps and texts in both languages |
 | `tests\` | Tests, benchmarks and a mock server for working without the model |
@@ -183,8 +203,8 @@ Everything that lands on this repository's `main` branch is offered as an update
 - **The NeuTTS Mini 1 model and its engine** belong to [Neuphonic](https://neuphonic.com) and are not included in this
   repository; the installer downloads them. The model is under the
   [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/main/LICENSE): free for research and non-commercial use,
-  and for commercial use by entities with annual revenue under US$1 million. Read it before using the model in your
-  organisation.
+  and for commercial use by entities with annual revenue under US$1 million. That condition also covers the audio
+  you generate. Read it before using it in your organisation.
 - **The built-in voices** come from FLEURS (CC BY 4.0) and Common Voice (CC0), as listed in
   [Neuphonic's attributions](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md).
 - The idea for the interface was inspired by [neutts-gui](https://github.com/amrrs/neutts-gui), for Mac. This project was

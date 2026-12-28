@@ -313,7 +313,8 @@ class Test5Speak(Base):
     def check(self, clip):
         types = [e["type"] for e in clip.events]
         self.assertEqual((types[0], types[-1]), ("start", "done"))
-        self.assertEqual(set(types[1:-1]), {"audio", "marks"}, "unexpected lines in the stream")
+        lines = [kind for kind in types[1:-1] if kind != "preparing"]  # the first time of a voice in a mood
+        self.assertEqual(set(lines), {"audio", "marks"}, "unexpected lines in the stream")
         start, done = clip.start, clip.done
         self.assertEqual(start["sampleRate"], RATE)
         self.assertGreaterEqual(start["segments"], 1)
@@ -543,6 +544,56 @@ class Test7Clone(Base):
             with self.subTest(path):
                 self.refused(api.request("DELETE", f"/api/voices/{path}"))
         self.assertEqual(api.voices(), before)
+
+
+class Test9Moods(Base):
+    def speak(self, text, **options):
+        clip = api.speak(text, info["voice"], "en", 7, **options)
+        Test5Speak.check(self, clip)
+        return clip
+
+    check_marks = Test5Speak.check_marks
+
+    def test_every_mood(self):
+        said = {mood: self.speak(SHORT, mood=mood).pcm for mood in ("natural", "happy", "sad", "whisper", "plain")}
+        self.assertEqual(len(set(said.values())), len(said), "two moods sound the same")
+        self.assertTrue(self.speak(SHORT, mood="happy").pcm == said["happy"], "a mood is not repeatable")
+
+    def test_tags(self):
+        text = "[happy]We won![/happy] [pause 2s] Did you see it? \U0001F600 [sigh] [sad]I missed it."
+        clip = self.speak(text)
+        self.assertEqual(clip.start["segments"], 3)
+        self.assertEqual([utf16(text, *tag) for tag in clip.start["tags"]], ["[happy]", "[/happy]", "[sad]"])
+        words = " ".join(utf16(text, *m[:2]) for s in sorted(clip.marks) for m in clip.marks[s]["marks"])
+        self.assertEqual(words, "We won! Did you see it? I missed it.")
+        first, second = clip.marks[0]["marks"][-1], clip.marks[1]["marks"][0]
+        self.assertAlmostEqual(second[2] - first[3], 2.0, delta=0.4)
+
+    def test_pauses(self):
+        text = "One, two. Three: four. Five? Six! Seven."
+        short, natural, long = (self.speak(text, pauses=p, breaths=False).seconds for p in ("short", "natural", "long"))
+        self.assertGreater(natural, short + 0.8)
+        self.assertGreater(long, natural + 0.8)
+
+    def test_prepare(self):
+        body = {"voice": info["voice"], "mood": "calm", "strength": "soft"}
+        self.assertEqual(api.json("POST", "/api/prepare", body), {"ok": True})
+        clip = self.speak(SHORT, mood="calm", strength="soft")
+        self.assertNotIn("preparing", [e["type"] for e in clip.events])
+        for bad in ({"mood": "x"}, {"mood": None}, {"voice": "nobody"}, {"voice": ["x"]}, {"strength": 7}):
+            with self.subTest(bad):
+                self.refused(api.request("POST", "/api/prepare", {**body, **bad}), 400)
+        for bad, (headers, statuses) in Test3Security.bad_requests(self).items():
+            with self.subTest(bad):
+                self.refused(api.request("POST", "/api/prepare", body, headers), *statuses)
+
+    def test_bad_options(self):
+        for bad in ({"mood": "furious"}, {"mood": {}}, {"strength": None}, {"pauses": 3}, {"breaths": 1}):
+            with self.subTest(bad):
+                self.refused(api.request("POST", "/api/speak", speak_body(**bad)), 400)
+
+    def test_only_tags(self):
+        self.refused(api.request("POST", "/api/speak", speak_body(text="[happy] [pause 1s]")), 400)
 
 
 class Test8Updates(Base):

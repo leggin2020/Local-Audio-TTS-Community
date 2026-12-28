@@ -4,6 +4,7 @@ local speech recogniser (Whisper base) writes down what it hears. Nothing leaves
     python tests\\verify_speech.py --out result.json
     ... --only lucia,wei,clone     some voices ("clone" is the cloning round trip)
     ... --shard 1/3                the first of three parts
+    ... --moods                    instead, one voice of each language in every mood
     ... --selftest                 only check the scoring, without a server or a recogniser
 
 First all the audio is made, then it is transcribed, so that the two never compete for the processor.
@@ -55,6 +56,7 @@ SENTENCES = {
            "我姐姐每天早上都喝一杯热茶，然后坐地铁去上班。",
            "这家书店离车站很近，晚上也有很多人来看书。"],
 }
+MOODS = ("happy", "excited", "tender", "calm", "sad", "angry", "surprised", "whisper")
 CLONE_SENTENCE = "Tomorrow we will paint the kitchen and open all the windows."
 
 # The highest error rate that passes: word errors, or character errors for ja, ko and zh.
@@ -153,9 +155,9 @@ def measure(pcm):
                 pitchHz=round(float(np.median(pitches))) if pitches else None)
 
 
-def make(api, folder, name, voice, language, text):
+def make(api, folder, name, voice, language, text, **options):
     """Speak one sentence and keep it as a WAV file."""
-    clip = api.speak(text, voice, language, seed=1)
+    clip = api.speak(text, voice, language, seed=1, **options)
     path = folder / f"{name}.wav"
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
@@ -242,6 +244,7 @@ def main():
     parser.add_argument("--only", help="voice ids separated by commas; 'clone' is the cloning round trip")
     parser.add_argument("--shard", default="1/1", help="i/n: part i of n, counted from 1")
     parser.add_argument("--out", type=Path, default=Path("verify_speech.json"))
+    parser.add_argument("--moods", action="store_true")
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -259,6 +262,10 @@ def main():
         jobs.append(dict(voice=v["id"], language=v["language"], text=choices[n % len(choices)]))
     source = [v for v in voices["builtin"] if v["language"] == "en"][-1]
     jobs.append(dict(voice="clone", language="en", text=CLONE_SENTENCE))
+    if args.moods:
+        first = {v["language"]: v["id"] for v in reversed(voices["builtin"])}
+        jobs = [dict(voice=voice, language=code, text=SENTENCES[code][0], mood=mood)
+                for code, voice in first.items() for mood in MOODS]
     if args.only:
         wanted = args.only.split(",")
         if unknown := set(wanted) - {j["voice"] for j in jobs}:
@@ -279,7 +286,9 @@ def main():
             if job["voice"] == "clone":
                 job.update(clone_round_trip(api, folder, voices, source))
             else:
-                job.update(make(api, folder, job["voice"], job["voice"], job["language"], job["text"])[1])
+                name = "_".join(filter(None, (job["voice"], job.get("mood"))))
+                mood = {"mood": job["mood"]} if "mood" in job else {}
+                job.update(make(api, folder, name, job["voice"], job["language"], job["text"], **mood)[1])
         except (ApiError, RuntimeError, OSError) as e:
             job["error"] = str(e)
     t1 = time.perf_counter()
@@ -295,7 +304,7 @@ def main():
             print(f"{r['voice']:<9}{r['language']:<5}no audio: {r['error']}")
             continue
         errors = f"{r['measure']} {r['errorRate']:.2f} (<={r['limit']:.2f})"
-        print(f"{r['voice']:<9}{r['language']:<5}{r['detected']} {r['probability']:<7.2f}{errors:<17}"
+        print(f"{r['voice']:<9}{r['language']:<5}{r['detected']} {r['probability']:<7.2f}{errors:<17}{r.get('mood', ''):<10}"
               f"{r['rmsDb']:>6.1f} dB{r['clipped']:>9.3%}{str(r['pitchHz'] or '-'):>5} Hz{r['seconds']:>6.1f} s"
               f"{r['speed']:>6.1f}x  {'ok    ' if r['passed'] else 'FAIL  '}  {r['transcript']}")
     failed = [r for r in jobs if not r["passed"]]

@@ -239,6 +239,7 @@ class Handler(BaseHTTPRequestHandler):
         route = {
             "/api/speak": self.speak,
             "/api/clone": self.clone,
+            "/api/prepare": self.prepare,
             "/api/update/check": self.check_update,
             "/api/update/start": self.start_update,
             "/api/update/restart": self.restart,
@@ -276,8 +277,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def speak(self, data):
         engine = self.server.engine
+        options = {name: data[name] for name in ("mood", "strength", "pauses", "breaths") if name in data}
         request = engine.check(
-            data.get("text"), data.get("voice"), data.get("language"), data.get("seed")
+            data.get("text"), data.get("voice"), data.get("language"), data.get("seed"), **options
         )
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
@@ -303,6 +305,11 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             events.close()  # frees the engine at once
         self.wfile.write(b"0\r\n\r\n")
+
+    def prepare(self, data):
+        """Get a voice's mood ready while the person is still writing."""
+        self.server.engine.prepare(data.get("voice"), data.get("mood"), data.get("strength", "normal"))
+        self.reply({"ok": True})
 
     def send_line(self, event):
         line = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"

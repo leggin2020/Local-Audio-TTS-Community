@@ -1,4 +1,4 @@
-"""NeuTTS Mini 1 on the CPU: loading, streaming speech, and the saved cloned voices.
+"""NeuTTS Mini 1 on the CPU: loading, streaming speech, moods, and the saved cloned voices.
 
 One request runs at a time, because a single one already uses the processor's cores well.
 """
@@ -21,8 +21,10 @@ os.environ.update(
 import numpy as np
 
 import catalog
+import expression
 import textwork
 from download_models import REQUIRED
+from expression import MOODS, STRENGTHS, Pacing
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_RATE = 24_000
@@ -32,6 +34,9 @@ MIN_REFERENCE, MAX_REFERENCE = 1.0, 20.0
 MAX_CLONES = 200
 NOTHING_TO_SAY = "There is nothing to say in that text: add some words."
 SKIPPED = "Part of the text was skipped, because this language has no reading for it."
+NO_MOOD = "This voice could not be prepared in that mood, so it used its own way of speaking."
+PAUSES = {"short": 0.0, "natural": 1.0, "long": 1.6}  # times expression.PAUSES; 0 leaves the engine's own
+OPEN_MOODS = 16  # kept in memory at once, some 5 MB each
 _CLONE_ID = re.compile(r"c_[0-9a-f]{8}\Z")
 
 
@@ -55,6 +60,8 @@ def default_threads():
 class Engine:
     def __init__(self, models=ROOT / "models", voices=ROOT / "data" / "voices", threads=None):
         self.models, self.folder = Path(models), Path(voices)
+        self.moods = self.folder / "moods"
+        self._open_moods = []  # the names of the ones in memory, the latest used last
         self.threads = threads or default_threads()
         self.state, self.error = "loading", None
         self.builtin = []
@@ -108,7 +115,9 @@ class Engine:
 
     # Speech
 
-    def check(self, text, voice, language, seed):
+    def check(
+        self, text, voice, language, seed, mood="natural", strength="normal", pauses="natural", breaths=True
+    ):
         """Validate a request before anything is sent. Returns what speak() needs."""
         self._need_ready()
         if not isinstance(text, str) or not text.strip():
@@ -117,10 +126,9 @@ class Engine:
             raise UserError(f"The text is too long: use up to {MAX_TEXT:,} characters.")
         if language not in catalog.CODES:
             raise UserError("Choose one of the nine languages.")
-        if not isinstance(voice, str) or not (
-            voice in self.clones or any(v["id"] == voice for v in self.builtin)
-        ):
-            raise UserError("That voice is not available. Choose another one.")
+        self._check_voice(voice, mood, strength)
+        if not isinstance(pauses, str) or pauses not in PAUSES or not isinstance(breaths, bool):
+            raise UserError("Those options are not valid.")
         spoken_as = self.clones[voice]["language"] if voice in self.clones else None
         if not self.has_japanese and "ja" in (language, spoken_as):
             raise UserError("Japanese needs its dictionary. Run Install.bat again to download it.")
@@ -129,37 +137,70 @@ class Engine:
         if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**53:
             raise UserError("The seed must be a whole number, 0 or more.")
         text = textwork.clean(text)
-        segments = textwork.split(text, language)
-        if not segments:
+        parts = textwork.plan(text, language, mood)
+        if not parts:
             raise UserError(NOTHING_TO_SAY)
-        return text, voice, language, seed, segments
+        return text, voice, language, seed, parts, strength, pauses, breaths
 
-    def speak(self, text, voice, language, seed, segments):
+    def _check_voice(self, voice, mood, strength):
+        if not isinstance(voice, str) or not (
+            voice in self.clones or any(v["id"] == voice for v in self.builtin)
+        ):
+            raise UserError("That voice is not available. Choose another one.")
+        if not isinstance(mood, str) or mood not in MOODS:
+            raise UserError("Those options are not valid.")
+        if not isinstance(strength, str) or strength not in STRENGTHS:
+            raise UserError("Those options are not valid.")
+
+    def speak(
+        self, text, voice, language, seed, parts, strength="normal", pauses="natural", breaths=True
+    ):
         """Yield the events of one request. Closing the generator stops the engine."""
         clip = secrets.token_hex(4)
         pieces, notices = [], []
+        spoken = [part for part in parts if isinstance(part, textwork.Segment)]
+        random = np.random.default_rng(seed)
+        slow, loud = PAUSES[pauses], expression.LEVEL
         with self._gate:
             self.busy = True
             try:
-                began = time.perf_counter()
                 first = None
                 if voice in self.clones:
                     self._open_clone(voice)
-                self._tts._seed = seed  # the same seed gives the same audio
+                index = textwork.utf16_index(text)
                 yield {
                     "type": "start",
                     "id": clip,
                     "sampleRate": SAMPLE_RATE,
-                    "segments": len(segments),
+                    "segments": len(spoken),
                     "seed": seed,
+                    "tags": [_place(tag, index) for tag in textwork.mood_tags(text)],  # not to be shown
                 }
-                index = textwork.utf16_index(text)
-                samples = 0
-                for number, segment in enumerate(segments):
+                voices = {}
+                for mood in dict.fromkeys(part.mood for part in spoken):
+                    if not self._has_mood(voice, mood, strength):
+                        yield {"type": "preparing", "mood": mood}
+                    voices[mood] = self._in_mood(voice, mood, strength, notices)
+                began = time.perf_counter()
+                self._tts._seed = seed  # the same seed gives the same audio
+                samples, number = 0, -1
+                for part in parts:
+                    if isinstance(part, textwork.Sound):
+                        pcm = _pcm16(self._sound(part, loud, random))
+                        pieces.append(pcm)
+                        samples += len(pcm) // 2
+                        yield {"type": "audio", "pcm": base64.b64encode(pcm).decode()}
+                        continue
+                    segment, number = part, number + 1
                     marked = textwork.tokens(text, segment, language)
                     base, words, sent = samples / SAMPLE_RATE, [], 0
+                    pace = Pacing(
+                        textwork.stops(text, segment), slow * MOODS[segment.mood].pause, breaths, random, loud
+                    )
+                    after = segment.pause * (slow * MOODS[segment.mood].pause * random.uniform(0.85, 1.2) or 0.4)
+                    speech = self._stream(text, segment, voices[segment.mood], language, notices)
                     try:
-                        for chunk, new in self._stream(text, segment, voice, language, notices):
+                        for chunk, new in self._paced(speech, pace, 0 if segment is spoken[-1] else after):
                             if len(chunk):
                                 pcm = _pcm16(chunk)
                                 pieces.append(pcm)
@@ -167,7 +208,7 @@ class Engine:
                                 first = first or time.perf_counter() - began
                                 yield {"type": "audio", "pcm": base64.b64encode(pcm).decode()}
                             if new:
-                                words += [(w.text, base + w.start, base + w.end) for w in new]
+                                words += [(word, base + start, base + end) for word, start, end in new]
                                 timed = textwork.align(marked, words, False, language)
                                 if len(timed) > sent:
                                     sent = len(timed)
@@ -179,11 +220,7 @@ class Engine:
                         continue
                     timed = textwork.align(marked, words, True, language)
                     yield _marks(number, timed, index, samples, final=True)
-                    if number < len(segments) - 1:
-                        silence = bytes(2 * int(segment.pause * SAMPLE_RATE))
-                        pieces.append(silence)
-                        samples += len(silence) // 2
-                        yield {"type": "audio", "pcm": base64.b64encode(silence).decode()}
+                    loud = pace.loud or loud
                 if not samples:
                     raise UserError(NOTHING_TO_SAY)
                 elapsed = time.perf_counter() - began
@@ -201,9 +238,27 @@ class Engine:
             "_pcm": b"".join(pieces),
         }
 
+    @staticmethod
+    def _paced(speech, pace, after):
+        """The engine's speech with natural pauses, and the one after it."""
+        try:
+            for chunk, words in speech:
+                yield pace.feed(chunk, words)
+            yield pace.finish(after), []
+        finally:
+            speech.close()
+
+    @staticmethod
+    def _sound(sound, loud, random):
+        if sound.kind == "pause":
+            return random.standard_normal(int(sound.seconds * SAMPLE_RATE)) * 1e-4
+        level = expression.SIGH if sound.kind == "sigh" else expression.BREATH
+        air = expression.air(sound.kind, sound.seconds, loud * level, random)
+        return np.concatenate([air, np.zeros(int((0.28 if sound.kind == "sigh" else 0.06) * SAMPLE_RATE))])
+
     def _stream(self, text, segment, voice, language, notices):
         """One engine call, with its warnings collected."""
-        line = " ".join(text[segment.start : segment.end].split())
+        line = segment.say or " ".join(text[segment.start : segment.end].split())
         stream = self._tts.infer_stream_with_words(line, speaker=voice, language=language)
         try:
             with warnings.catch_warnings(record=True) as caught:
@@ -216,6 +271,81 @@ class Engine:
                 )
         finally:
             stream.close()
+
+    # Moods
+
+    def prepare(self, voice, mood, strength="normal"):
+        """Make a mood's voice ahead of time, so that speaking with it starts at once."""
+        self._need_ready()
+        self._check_voice(voice, mood, strength)
+        with self._gate:
+            self.busy = True
+            try:
+                if voice in self.clones:
+                    self._open_clone(voice)
+                self._in_mood(voice, mood, strength, [])
+            finally:
+                self.busy = False
+
+    @staticmethod
+    def _mood_name(voice, mood, strength):
+        return f"{voice}_{mood}_{'normal' if MOODS[mood].whisper else strength}"
+
+    def _mood_file(self, name):
+        return self.moods / f"{name}.{expression.VERSION}.mtv"
+
+    def _has_mood(self, voice, mood, strength):
+        name = self._mood_name(voice, mood, strength)
+        return mood == "plain" or not self.has_encoder or name in self._open_moods or self._mood_file(name).is_file()
+
+    def _in_mood(self, voice, mood, strength, notices):
+        """The engine's name for the voice in this mood. The first time takes about 3 seconds; after
+        that the voice is a small file."""
+        if mood == "plain" or not self.has_encoder:  # it is what makes a voice from a clip
+            return voice
+        name = self._mood_name(voice, mood, strength)
+        if name in self._open_moods:
+            self._open_moods.remove(name)
+        else:
+            if voice in self.clones:
+                language = self.clones[voice]["language"]
+            else:
+                language = next(v["language"] for v in self.builtin if v["id"] == voice)
+            try:
+                self._open_mood(name, voice, mood, strength, language)
+            except Exception as error:  # speech matters more than its mood
+                print(f"The mood {name} could not be made: {type(error).__name__}: {error}", flush=True)
+                notices.append(NO_MOOD)
+                return voice
+        self._open_moods.append(name)
+        while len(self._open_moods) > OPEN_MOODS:
+            self._tts.remove_voice(self._open_moods.pop(0))
+        return name
+
+    def _open_mood(self, name, voice, mood, strength, language):
+        text = catalog.MOOD_TEXT[language]
+        path = self._mood_file(name)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # they are advice about recordings
+            if path.is_file():
+                try:
+                    return self._tts.add_voice(name, str(path), text, language)
+                except (OSError, ValueError, RuntimeError):
+                    path.unlink(missing_ok=True)  # damaged, or made for another version of the model
+            self._tts._seed = 7
+            chunks = [chunk for chunk, _ in self._tts.infer_stream_with_words(text, voice, language)]
+            clip = expression.shape(np.concatenate(chunks).astype(np.float64), MOODS[mood], strength)
+            self.moods.mkdir(parents=True, exist_ok=True)
+            draft = path.with_name(f"new_{path.name}")
+            self._tts.add_voice(name, (clip, SAMPLE_RATE), text, language=language, save_as=str(draft))
+            os.replace(draft, path)
+
+    def _forget_moods(self, voice):
+        for name in [name for name in self._open_moods if name.startswith(f"{voice}_")]:
+            self._open_moods.remove(name)
+            self._tts.remove_voice(name)
+        for path in self.moods.glob(f"{voice}_*"):
+            path.unlink(missing_ok=True)
 
     # Cloned voices
 
@@ -302,6 +432,7 @@ class Engine:
         with self._gate:
             if self.clones.pop(voice, None) is None:
                 raise KeyError(voice)
+            self._forget_moods(voice)
             if voice in self._tts._added:
                 self._tts.remove_voice(voice)
             for suffix in (".json", ".mtv"):
@@ -312,11 +443,16 @@ def _pcm16(samples):
     return (np.clip(samples, -1.0, 1.0) * 32767.0).round().astype("<i2").tobytes()
 
 
+def _place(span, index):
+    """A start and an end in the text as JavaScript counts them."""
+    return [index[at] for at in span] if index else list(span)
+
+
 def _marks(number, timed, index, samples, final):
     end = samples / SAMPLE_RATE
     marks = []
     for token, a, b in timed:
-        start, stop = (index[token.start], index[token.end]) if index else (token.start, token.end)
+        start, stop = _place((token.start, token.end), index)
         a, b = (min(a, end), min(b, end)) if final else (a, b)
         marks.append([start, stop, round(a, 3), round(max(a, b), 3)])
     return {"type": "marks", "segment": number, "final": final, "marks": marks}

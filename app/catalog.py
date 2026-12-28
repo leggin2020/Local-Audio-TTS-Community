@@ -100,6 +100,19 @@ LANGUAGES = [
 ]
 CODES = [language["code"] for language in LANGUAGES]
 
+# What a voice says to make the clip of each of its moods: some 5 seconds, with ups and downs.
+MOOD_TEXT = {
+    "en": "What a joy to see you here! I thought you weren't coming, and look at this surprise.",
+    "es": "¡Qué alegría verte por aquí! Pensé que ya no venías, y mira qué sorpresa.",
+    "fr": "Quelle joie de te voir ici ! Je pensais que tu ne viendrais plus, et quelle surprise.",
+    "de": "Wie schön, dich hier zu sehen! Ich dachte, du kommst nicht mehr, und dann diese Überraschung.",
+    "it": "Che gioia vederti qui! Pensavo che non venissi più, e guarda che sorpresa.",
+    "pt": "Que alegria ver você por aqui! Achei que não vinha mais, e olha que surpresa.",
+    "ja": "ここで会えてうれしいです！もう来ないと思っていたので、本当にびっくりしました。",
+    "ko": "여기서 만나서 정말 반가워요! 안 오는 줄 알았는데, 이렇게 놀라게 하네요.",
+    "zh": "在这里见到你真高兴！我以为你不来了，真是一个大惊喜。",
+}
+
 _FEMALE = {
     "amelia", "lucia", "carmen", "camille", "chloe", "lena", "giulia",
     "beatriz", "haruka", "minji", "mei",

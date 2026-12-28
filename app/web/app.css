@@ -186,6 +186,18 @@ progress::-moz-progress-bar { background: light-dark(#298355, #c4fa77); }
 :is(textarea, .words, .hist small):lang(zh) { font-family: "Segoe UI", "Microsoft YaHei UI", var(--sans); }
 :is(textarea, .words, .hist small):lang(ko) { font-family: "Segoe UI", "Malgun Gothic", var(--sans); }
 #script:focus-visible { outline-offset: -2px; outline-width: 2px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); font-size: 13.5px; font-weight: 600; }
+.chip svg { width: 16px; height: 16px; color: var(--muted); }
+.chip:hover:not(:disabled) { border-color: var(--line-strong); }
+.chip[aria-pressed="true"] { border-color: var(--deep); background: var(--tint); box-shadow: inset 0 0 0 1px var(--deep); }
+.group.moods { margin: 14px 0 18px; }
+.moods legend .hint { font-weight: 400; }
+#moodNote { margin-top: 8px; }
+#moodNote:empty { display: none; }
+.options { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+.adv-body > .row { margin-top: 8px; }
 .count { color: var(--muted); }
 .count.over { color: var(--danger); font-weight: 700; }
 .advanced { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
@@ -322,7 +334,7 @@ dialog .check .hint { display: block; margin-top: 2px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   progress::-webkit-progress-value { transition: inline-size .6s; }
-  .btn, .icon-btn, .face, .seg button, .mini-seg button, .round, .rec-btn, .drop { transition: background-color .12s, border-color .12s, color .12s; }
+  .btn, .icon-btn, .chip, .face, .seg button, .mini-seg button, .round, .rec-btn, .drop { transition: background-color .12s, border-color .12s, color .12s; }
 }
 @media (forced-colors: active) {
   .pick input:checked + .face, [aria-pressed="true"] { outline: 2px solid Highlight; }

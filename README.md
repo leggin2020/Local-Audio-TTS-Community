@@ -15,6 +15,8 @@ Neuphonic.
 
 - **Leer textos en voz alta** en español, inglés, francés, alemán, italiano, portugués, japonés, coreano y chino. El audio
   empieza a sonar en menos de una décima de segundo y cada palabra se resalta mientras se lee.
+- **Darle emoción.** Elige un estado de ánimo (feliz, emocionado, tierno, tranquilo, triste, enojado, sorprendido o susurro)
+  para todo el texto o solo para una frase, y añade pausas, suspiros y risas donde quieras.
 - **Clonar una voz** con 5 a 8 segundos de grabación, desde el micrófono o con un archivo WAV o MP3. Las voces clonadas
   quedan guardadas en tu PC.
 - **Trabajar con textos largos**, de hasta 5,000 caracteres, que son unos 6 minutos de audio.
@@ -78,6 +80,24 @@ puedes abrir `Install.bat` más adelante para reparar la instalación.
 Abre el acceso directo **Local Audio TTS** del escritorio, o `Start Local Audio TTS.bat`. La aplicación se abre en
 <http://127.0.0.1:7869>. Deja abierta la ventana negra mientras la usas y ciérrala para terminar.
 
+### Emoción, pausas y risas
+
+- **Estado de ánimo.** Pulsa uno debajo del texto y se aplica a todo. Si antes seleccionas una frase, se aplica solo a ella.
+- **Insertar.** Los botones **Pausa**, **Suspiro** y **Risa** ponen una etiqueta donde está el cursor.
+- **Escribirlo a mano.** Las etiquetas también se pueden teclear, en español o en inglés:
+
+  ```text
+  [sorprendido] ¿Ganamos? [feliz] ¡No me lo puedo creer! [pausa 1s] [tierno] Gracias por todo. [suspiro] [/tierno]
+  ```
+
+  Un ánimo dura hasta el siguiente, o hasta que lo cierres, como en `[feliz]¡Hola![/feliz]`.
+- **Opciones avanzadas.** Intensidad del ánimo, pausas más cortas o más largas, y respiraciones suaves entre frases.
+
+La primera vez que usas una voz con un ánimo, la aplicación tarda unos 3 segundos en prepararla; después es inmediata. También
+funciona con tus voces clonadas. Los ánimos cambian la melodía, el ritmo y el brillo de la voz: dan vida a una lectura, pero no
+sustituyen a un actor. Los suspiros y las respiraciones son sonidos que añade la aplicación. **Original** deja la voz como sale
+del modelo.
+
 ### Clonar una voz
 
 ![Los tres pasos para clonar una voz](docs/images/clone-es.png)
@@ -118,7 +138,7 @@ Medido en un Intel Core i5-1035G1 de 4 núcleos con 16 GB de RAM, sin tarjeta gr
 |---|---|
 | Primer sonido | 0.04 a 0.08 segundos |
 | Velocidad | De 8 a 12 veces más rápido que el tiempo real; de 6 a 11 en japonés, coreano y chino |
-| Memoria | Unos 320 MB en uso normal y hasta 470 MB tras usar las 22 voces |
+| Memoria | Unos 320 MB en uso normal y hasta 480 MB tras usar muchas voces y ánimos |
 
 Usa 4 hilos del procesador. Para dejar más capacidad a otros programas, ejecuta
 `"Start Local Audio TTS.bat" --threads 2`, que conserva cerca del 90 % de la velocidad.
@@ -160,11 +180,12 @@ código.
    [issue](https://github.com/leggin2020/Local-Audio-TTS-Community/issues).
 2. Para contribuir con código, haz un *fork*, crea una rama y envía un *pull request* que explique qué cambia y por qué.
 3. Pon a tus *commits* un título que cualquiera entienda: aparece en **Novedades** cuando la aplicación anuncia la versión.
-4. Antes de enviarlo, ejecuta las pruebas. La primera no necesita nada más, la segunda usa la aplicación abierta y la tercera
-   necesita git:
+4. Antes de enviarlo, ejecuta las pruebas. Las dos primeras no necesitan nada más, la tercera usa la aplicación abierta y la
+   cuarta necesita git:
 
 ```powershell
 .venv\Scripts\python.exe tests\test_text.py
+.venv\Scripts\python.exe tests\test_expression.py
 .venv\Scripts\python.exe tests\test_api.py
 .venv\Scripts\python.exe tests\test_update.py
 ```
@@ -173,7 +194,7 @@ Todo lo que entra en la rama `main` de este repositorio se ofrece como actualiza
 
 | Carpeta | Contenido |
 |---|---|
-| `app\` | Servidor (biblioteca estándar de Python), motor de voz, tratamiento del texto y actualizaciones |
+| `app\` | Servidor (biblioteca estándar de Python), motor de voz, emoción (`expression.py`), texto y actualizaciones |
 | `app\web\` | Interfaz en HTML, CSS y JavaScript, sin dependencias |
 | `installer\` | Instalador: ventana, pasos y textos en ambos idiomas |
 | `tests\` | Pruebas, medición de rendimiento y un servidor simulado para trabajar sin el modelo |
@@ -188,8 +209,8 @@ Todo lo que entra en la rama `main` de este repositorio se ofrece como actualiza
 - **El modelo NeuTTS Mini 1 y su motor** son de [Neuphonic](https://neuphonic.com) y no están incluidos en este repositorio;
   el instalador los descarga. El modelo usa la
   [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/main/LICENSE): gratis para investigación y uso no
-  comercial, y para uso comercial de entidades con ingresos anuales menores de 1 millón de dólares. Léela antes de usarlo
-  en tu organización.
+  comercial, y para uso comercial de entidades con ingresos anuales menores de 1 millón de dólares. Esa condición vale
+  también para el audio que generes. Léela antes de usarlo en tu organización.
 - **Las voces incluidas** provienen de FLEURS (CC BY 4.0) y Common Voice (CC0), según las
   [atribuciones de Neuphonic](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md).
 - La idea de la interfaz se inspiró en [neutts-gui](https://github.com/amrrs/neutts-gui), para Mac. Este proyecto se

@@ -163,7 +163,8 @@ def test_voices(report, folder):
             "running", "voicesProgress", number, len(studio.builtin),
             f"{voice['name']} ({names[language]})", share=number / len(studio.builtin),
         )  # fmt: skip
-        samples, last = listen(studio.speak(*studio.check(texts[language], voice["id"], language, 42)))
+        request = studio.check(texts[language], voice["id"], language, 42, mood="plain")
+        samples, last = listen(studio.speak(*request))
         if sounds_right(samples, last):
             audio, spent = audio + last["duration"], spent + last["elapsed"]
         else:
@@ -182,8 +183,9 @@ def test_cloning(report, studio, recording, transcript):
     import numpy as np
 
     voice, _, _ = studio.clone("Test", "es", transcript, recording.astype(np.float32), True)
-    request = studio.check("Hola, esta es una voz de prueba.", voice["id"], "es", 42)
-    fine = sounds_right(*listen(studio.speak(*request)))
+    request = studio.check("[feliz] Hola, esta es una voz de prueba.", voice["id"], "es", 42)
+    samples, last = listen(studio.speak(*request))
+    fine = sounds_right(samples, last) and not last["notices"]  # one means that the mood failed
     studio.delete(voice["id"])
     if not fine:
         raise Failed("cloningBad")
