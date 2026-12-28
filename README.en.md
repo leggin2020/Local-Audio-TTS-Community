@@ -18,6 +18,7 @@ community. The speech is made by [NeuTTS Mini 1](https://huggingface.co/neuphoni
   PC.
 - **Work with long text**, up to 5,000 characters, which is about 6 minutes of audio.
 - **Download** the result as WAV or MP3.
+- **Update with one click.** The app tells you when there is a new version and updates itself, with nothing to reinstall.
 
 ![The app reading a text in English](docs/images/app-en.png)
 
@@ -29,7 +30,7 @@ community. The speech is made by [NeuTTS Mini 1](https://huggingface.co/neuphoni
 | Memory | 16 GB of RAM. The app uses 0.3 to 0.5 GB |
 | Processor | Intel or AMD with AVX2 (most since 2013 for Intel and 2015 for AMD). No graphics card needed |
 | Disk | 1.5 GB free during installation; it takes up about 450 MB |
-| Internet | Only to install |
+| Internet | To install and to look for updates. Everything else works offline |
 | Account | A free [Hugging Face](https://huggingface.co/join) account, which the model's author asks for |
 
 You don't need to install Python or anything else first, or have administrator rights.
@@ -84,6 +85,28 @@ Open the **Local Audio TTS** shortcut on the desktop, or `Start Local Audio TTS.
 
 Only clone your own voice, or one you have permission to use.
 
+### Update
+
+![The notice of a new version, with the Update now button](docs/images/update-en.png)
+
+When there is a new version in this repository, the app tells you when it opens, or within hours if it is already open. Press
+**Update now** and it does the rest:
+
+1. It downloads the new version while you keep working. If a component changed, it fetches only that one.
+2. It tests it on your PC. If something fails, it tells you and you stay on the version you had.
+3. It restarts and the page comes back by itself, with the text you were writing.
+
+It usually takes less than a minute. Your cloned voices, your settings and the model are not touched; the session's list of
+audio is cleared, so download anything you want to keep first. If a version brings a new voice model, the installer opens to
+download it.
+
+The version you have is at the bottom of the page. Press it to look for updates right then, or to turn off the automatic
+check.
+
+**No version at the bottom of your page?** Your copy is older than this feature. Update it by hand just once: close the app,
+download the ZIP and copy its contents over your folder, replacing the files. Your voices and the model stay, and from then on
+it updates with the button.
+
 ## Performance
 
 Measured on a 4-core Intel Core i5-1035G1 with 16 GB of RAM and no graphics card:
@@ -106,6 +129,8 @@ about 90% of the speed.
 | You moved the folder and it no longer opens | Open `Install.bat` and press Install: it repairs the environment |
 | "Port 7869 is in use" | Another program uses that port. Run `"Start Local Audio TTS.bat" --port 7870` |
 | The microphone doesn't record | Allow the microphone in the browser and in Windows Settings, Privacy & security, Microphone |
+| An update does not finish | The notice says why, and the details are in `.update\update.log`. If the app no longer opens, download the ZIP and copy its contents over your folder: you keep your voices and the model |
+| You changed one of the app's files | The update replaces it, but keeps yours in `.update\previous` until the next one |
 | The cloned voice sounds wrong | Record somewhere quiet, for 5 to 8 seconds, and check that the text matches word for word |
 | The installer's window doesn't appear | In a terminal, run `Install.bat --console` to see it as text. Details are kept in `.tools\install.log` |
 
@@ -119,6 +144,10 @@ Your text, recordings and audio never leave your PC. The server answers only you
 other pages. NeuTTS's usage reports are turned off. Cloned voices are kept in `data\voices` until you delete them, without the
 original recording, and generated audio is kept in memory only.
 
+The only connection the app makes is to GitHub, to ask which version is the latest and to download it when you say so. It
+sends nothing of yours; as with any website you visit, GitHub sees your IP address. You can turn off the automatic check by
+pressing the version at the bottom of the page.
+
 ## Contributing
 
 This project belongs to the community and all help is welcome: ideas, bug reports, translations, documentation and code.
@@ -126,16 +155,20 @@ This project belongs to the community and all help is welcome: ideas, bug report
 1. To suggest something or report a bug, open an
    [issue](https://github.com/leggin2020/Local-Audio-TTS-Community/issues).
 2. To contribute code, fork the repository, create a branch and send a pull request that explains what changes and why.
-3. Run the tests before you send it. The first needs nothing else; the second uses the running app:
+3. Give your commits a title anyone can understand: it appears under **What's new** when the app announces the version.
+4. Run the tests before you send it. The first needs nothing else, the second uses the running app and the third needs git:
 
 ```powershell
 .venv\Scripts\python.exe tests\test_text.py
 .venv\Scripts\python.exe tests\test_api.py
+.venv\Scripts\python.exe tests\test_update.py
 ```
+
+Everything that lands on this repository's `main` branch is offered as an update to the people who use the app.
 
 | Folder | Contents |
 |---|---|
-| `app\` | Server (Python standard library), speech engine and text handling |
+| `app\` | Server (Python standard library), speech engine, text handling and updates |
 | `app\web\` | Interface in HTML, CSS and JavaScript, with no dependencies |
 | `installer\` | Installer: window, steps and texts in both languages |
 | `tests\` | Tests, benchmarks and a mock server for working without the model |

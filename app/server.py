@@ -26,6 +26,7 @@ import numpy as np
 import engine as engine_module
 from catalog import LANGUAGES
 from engine import SAMPLE_RATE, Engine, NotReady, UserError
+from update import RESTART, UpdateError, Updater, tidy
 
 WEB = Path(__file__).resolve().parent / "web"
 PORT = 7869
@@ -75,7 +76,8 @@ class Studio(ThreadingHTTPServer):
     allow_reuse_address = False  # on Windows, True lets two servers share one port
 
     def __init__(self, port, engine):
-        self.engine, self.clips = engine, Clips()
+        self.engine, self.clips, self.updater = engine, Clips(), Updater()
+        self.exit_code = 0
         self.cpu = processor_name()
         super().__init__(("127.0.0.1", port), Handler)
         port = self.server_address[1]
@@ -157,6 +159,8 @@ class Handler(BaseHTTPRequestHandler):
             engine = self.server.engine
             clones = sorted(engine.clones.values(), key=lambda v: -v["created"])
             return self.reply({"languages": LANGUAGES, "builtin": engine.builtin, "cloned": clones})
+        if path == "/api/update":
+            return self.reply(self.server.updater.report())
         clip = re.fullmatch(r"/api/clips/([0-9a-f]{8})\.(wav|mp3)", path)
         if clip:
             return self.clip(*clip.groups())
@@ -232,7 +236,13 @@ class Handler(BaseHTTPRequestHandler):
         self.body_read = False
         if not self.allowed(changes=True):
             return
-        route = {"/api/speak": self.speak, "/api/clone": self.clone}.get(self.path)
+        route = {
+            "/api/speak": self.speak,
+            "/api/clone": self.clone,
+            "/api/update/check": self.check_update,
+            "/api/update/start": self.start_update,
+            "/api/update/restart": self.restart,
+        }.get(self.path)
         if route is None:
             return self.fail(404, "Not found.")
         data = self.body()
@@ -244,6 +254,8 @@ class Handler(BaseHTTPRequestHandler):
             self.fail(503, str(error))
         except UserError as error:
             self.fail(400, str(error))
+        except UpdateError as error:
+            self.fail(502, str(error))
         except ConnectionError:
             self.close_connection = True
 
@@ -312,6 +324,27 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.reply({"voice": voice, "notices": notices, "elapsed": round(elapsed, 2)})
 
+    # Updates
+
+    def check_update(self, data):
+        self.server.updater.check(force=data.get("force") is True)
+        self.reply(self.server.updater.report())
+
+    def start_update(self, data):
+        self.server.updater.start()
+        self.reply(self.server.updater.report())
+
+    def restart(self, data):
+        """Leave, so that the launcher puts the new version in place and starts it."""
+        updater = self.server.updater
+        if updater.state != "ready" or not updater.restarts:
+            return self.fail(409, "There is no update to finish.")
+        if self.server.engine.busy and data.get("force") is not True:
+            return self.fail(409, "The studio is busy. The update finishes in a moment.")
+        self.reply({"ok": True})
+        self.server.exit_code = RESTART
+        self.server.shutdown()
+
 
 def processor_name():
     name = platform.processor()
@@ -378,9 +411,10 @@ def serve(engine, port, open_page=False):
         print(f"Port {port} is in use by another program. Try: --port {port + 1}")
         return 1
     threading.Thread(target=engine.load, name="load", daemon=True).start()
+    threading.Thread(target=tidy, name="tidy", daemon=True).start()
     print(f"\n  Local Audio TTS: {url}\n  Keep this window open. Close it, or press Ctrl+C, to stop.\n")
     sys.stdout.flush()
-    if open_page:
+    if open_page and "LOCAL_AUDIO_TTS_UPDATED" not in os.environ:  # then the page is open already
         webbrowser.open(url)
     try:
         server.serve_forever()
@@ -388,7 +422,7 @@ def serve(engine, port, open_page=False):
         print("Stopped.")
     finally:
         server.server_close()
-    return 0
+    return server.exit_code
 
 
 def main():

@@ -2,5 +2,6 @@
 .tools/
 models/
 data/
+.update/
 __pycache__/
 *.log

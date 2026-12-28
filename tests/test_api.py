@@ -545,6 +545,33 @@ class Test7Clone(Base):
         self.assertEqual(api.voices(), before)
 
 
+class Test8Updates(Base):
+    """Only what needs no internet and changes nothing; test_update.py tests the updates themselves."""
+
+    def test_report(self):
+        report = api.json("GET", "/api/update")
+        self.assertIn(report["state"], ("idle", "current", "available"))
+        commit, date = report["version"]["commit"], report["version"]["date"]
+        if commit is not None:
+            self.assertRegex(commit, r"\A[0-9a-f]{40}\Z")
+            self.number(date, 1_700_000_000)
+        self.assertIsInstance(report["restarts"], bool)
+
+    def test_only_the_page_can_update(self):
+        before = api.json("GET", "/api/update")
+        for path in ("check", "start", "restart"):
+            for bad, (headers, statuses) in Test3Security.bad_requests(self).items():
+                with self.subTest(f"{path} with {bad}"):
+                    answer = api.request("POST", f"/api/update/{path}", {"force": True}, headers)
+                    self.refused(answer, *statuses)
+        self.assertEqual(api.json("GET", "/api/update"), before)
+
+    def test_no_restart_without_an_update(self):
+        for body in ({}, {"force": True}):
+            self.refused(api.request("POST", "/api/update/restart", body), 409)
+        self.assertEqual(api.status()["state"], "ready")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", default="http://127.0.0.1:7869")

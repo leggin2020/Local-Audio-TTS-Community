@@ -19,6 +19,8 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 REPO = "neuphonic/neutts-mini-1"
 # The revision neutts 2.0.1 was released with, so the engine and the weights always match.
 REVISION = "0d00c58515ae2063ef41a9781a64005a0bab6ed0"
+# Of that revision's SHA256SUMS. Change both together: a PC with another model then fetches this one.
+SUMS_SHA256 = "bb220e2abbee5c3aa02614b174b9989284e29f0146ffc053047a12144507b3c5"
 MODELS = Path(__file__).resolve().parent.parent / "models"
 DOWNLOAD_MB = 235
 REQUIRED = [
@@ -44,7 +46,7 @@ PATTERNS = [
 def problems(models=MODELS):
     """The needed files that are missing or don't match the publisher's checksums."""
     sums = models / "SHA256SUMS"
-    if not sums.is_file():
+    if not sums.is_file() or hashlib.sha256(sums.read_bytes()).hexdigest() != SUMS_SHA256:
         return ["SHA256SUMS"]
     wanted = {}
     for line in sums.read_text(encoding="utf-8").splitlines():

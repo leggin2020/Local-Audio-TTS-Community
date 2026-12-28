@@ -19,6 +19,7 @@ Neuphonic.
   quedan guardadas en tu PC.
 - **Trabajar con textos largos**, de hasta 5,000 caracteres, que son unos 6 minutos de audio.
 - **Descargar** el resultado en WAV o MP3.
+- **Actualizar con un clic.** La aplicación avisa cuando hay una versión nueva y se actualiza sola, sin reinstalar nada.
 
 ![La aplicación leyendo un texto en español](docs/images/app-es.png)
 
@@ -30,7 +31,7 @@ Neuphonic.
 | Memoria | 16 GB de RAM. La aplicación usa entre 0.3 y 0.5 GB |
 | Procesador | Intel o AMD con AVX2 (casi todos desde 2013 en Intel y 2015 en AMD). No necesita tarjeta gráfica |
 | Disco | 1.5 GB libres durante la instalación; ocupa unos 450 MB |
-| Internet | Solo para instalar |
+| Internet | Para instalar y para buscar actualizaciones. Todo lo demás funciona sin conexión |
 | Cuenta | Una cuenta gratuita de [Hugging Face](https://huggingface.co/join), que pide el autor del modelo |
 
 No hace falta instalar Python ni ningún otro programa antes, ni tener permisos de administrador.
@@ -87,6 +88,28 @@ Abre el acceso directo **Local Audio TTS** del escritorio, o `Start Local Audio 
 
 Clona solo tu propia voz o la de alguien que te haya dado permiso.
 
+### Actualizar
+
+![El aviso de una versión nueva, con el botón Actualizar ahora](docs/images/update-es.png)
+
+Cuando hay una versión nueva en este repositorio, la aplicación lo avisa al abrirse, o en unas horas si ya está abierta.
+Pulsa **Actualizar ahora** y ella hace el resto:
+
+1. Descarga la versión nueva mientras sigues trabajando. Si cambió algún componente, baja solo ese.
+2. La prueba en tu PC. Si algo falla, te lo dice y sigues con la versión que tenías.
+3. Se reinicia y la página vuelve sola, con el texto que estabas escribiendo.
+
+Suele tardar menos de un minuto. Tus voces clonadas, tus ajustes y el modelo no se tocan; la lista de audios de la sesión sí
+se borra, así que descarga antes los que quieras guardar. Si una versión trae un modelo de voz nuevo, se abre el instalador
+para descargarlo.
+
+La versión que tienes aparece al pie de la página. Púlsala para buscar actualizaciones en ese momento o para desactivar la
+búsqueda automática.
+
+**¿Tu copia no muestra la versión al pie?** Es anterior a esta función. Actualízala a mano una sola vez: cierra la
+aplicación, descarga el ZIP y copia su contenido sobre tu carpeta, reemplazando los archivos. Se conservan tus voces y el
+modelo, y desde entonces se actualiza con el botón.
+
 ## Rendimiento
 
 Medido en un Intel Core i5-1035G1 de 4 núcleos con 16 GB de RAM, sin tarjeta gráfica:
@@ -109,6 +132,8 @@ Usa 4 hilos del procesador. Para dejar más capacidad a otros programas, ejecuta
 | Moviste la carpeta y ya no abre | Abre `Install.bat` y pulsa Instalar: repara el entorno |
 | «Port 7869 is in use» | Otro programa usa ese puerto. Ejecuta `"Start Local Audio TTS.bat" --port 7870` |
 | El micrófono no graba | Permite el micrófono en el navegador y en Configuración de Windows, Privacidad y seguridad, Micrófono |
+| Una actualización no termina | El aviso dice por qué, y los detalles quedan en `.update\update.log`. Si la aplicación ya no abre, descarga el ZIP y copia su contenido sobre tu carpeta: conservas tus voces y el modelo |
+| Cambiaste algún archivo de la aplicación | La actualización lo reemplaza, pero guarda el tuyo en `.update\previous` hasta la siguiente |
 | La voz clonada suena mal | Graba en un lugar silencioso, de 5 a 8 segundos, y revisa que el texto coincida palabra por palabra |
 | La ventana del instalador no aparece | En una terminal, ejecuta `Install.bat --console` para verlo como texto. Los detalles quedan en `.tools\install.log` |
 
@@ -122,6 +147,10 @@ Los textos, las grabaciones y los audios no salen de tu PC. El servidor solo res
 peticiones de otras páginas. Los informes de uso de NeuTTS están desactivados. Las voces clonadas se guardan en
 `data\voices` hasta que las elimines, sin la grabación original, y los audios generados solo están en memoria.
 
+La única conexión que hace la aplicación es con GitHub, para preguntar cuál es la última versión y descargarla cuando tú lo
+pides. No envía nada tuyo; como en cualquier visita a una web, GitHub ve tu dirección IP. Puedes desactivar la búsqueda
+automática pulsando la versión al pie de la página.
+
 ## Colabora
 
 Este proyecto es de la comunidad y toda ayuda es bienvenida: ideas, reportes de errores, traducciones, documentación y
@@ -130,16 +159,21 @@ código.
 1. Para proponer algo o reportar un error, abre un
    [issue](https://github.com/leggin2020/Local-Audio-TTS-Community/issues).
 2. Para contribuir con código, haz un *fork*, crea una rama y envía un *pull request* que explique qué cambia y por qué.
-3. Antes de enviarlo, ejecuta las pruebas. La primera no necesita nada más; la segunda usa la aplicación abierta:
+3. Pon a tus *commits* un título que cualquiera entienda: aparece en **Novedades** cuando la aplicación anuncia la versión.
+4. Antes de enviarlo, ejecuta las pruebas. La primera no necesita nada más, la segunda usa la aplicación abierta y la tercera
+   necesita git:
 
 ```powershell
 .venv\Scripts\python.exe tests\test_text.py
 .venv\Scripts\python.exe tests\test_api.py
+.venv\Scripts\python.exe tests\test_update.py
 ```
+
+Todo lo que entra en la rama `main` de este repositorio se ofrece como actualización a quienes usan la aplicación.
 
 | Carpeta | Contenido |
 |---|---|
-| `app\` | Servidor (biblioteca estándar de Python), motor de voz y tratamiento del texto |
+| `app\` | Servidor (biblioteca estándar de Python), motor de voz, tratamiento del texto y actualizaciones |
 | `app\web\` | Interfaz en HTML, CSS y JavaScript, sin dependencias |
 | `installer\` | Instalador: ventana, pasos y textos en ambos idiomas |
 | `tests\` | Pruebas, medición de rendimiento y un servidor simulado para trabajar sin el modelo |

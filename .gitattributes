@@ -2,3 +2,5 @@
 *.bat text eol=crlf
 *.ps1 text eol=crlf
 *.png binary
+# GitHub writes the commit in this file when it makes a ZIP: that is how a copy knows its version.
+app/version.txt text eol=lf export-subst

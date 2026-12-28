@@ -3,6 +3,7 @@ Local Audio TTS: checks this PC, installs what is missing inside this folder, an
 
 window.ps1 shows its progress. It also runs on its own, with the checklist as text:
     Install.bat --console [-Lang es] [-NoShortcut] [-NoLaunch]
+app\update.py runs it with -UpdateFor, to make a second set of components while the app is open.
 
 Everything stays in this folder: .tools (uv and Python), .venv (components) and models. Nothing
 needs administrator rights and no other program is changed. Works with Windows PowerShell 5.1.
@@ -11,18 +12,20 @@ param(
     [string]$Events = '',
     [ValidateSet('', 'es', 'en')][string]$Lang = '',
     [switch]$NoShortcut,
-    [switch]$NoLaunch
+    [switch]$NoLaunch,
+    [string]$UpdateFor = ''
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Tools = Join-Path $Root '.tools'
-$Venv = Join-Path $Root '.venv'
+$App = if ($UpdateFor) { $UpdateFor } else { $Root }
+$Tools = Join-Path $App '.tools'
+$Venv = Join-Path $App $(if ($UpdateFor) { '.update\venv' } else { '.venv' })
 $Python = Join-Path $Venv 'Scripts\python.exe'
 $Uv = Join-Path $Tools 'uv.exe'
-$Log = Join-Path $Tools 'install.log'
+$Log = if ($UpdateFor) { Join-Path $App '.update\components.log' } else { Join-Path $Tools 'install.log' }
 
 # The official uv release, pinned: the download must match this checksum.
 $UvVersion = '0.14.0'
@@ -220,9 +223,21 @@ $env:PYTHONPATH = ''
 $env:PYTHONHOME = ''
 try { [Console]::OutputEncoding = $Utf8 } catch { }  # no console behind the window
 
+function Remove-Cache {
+    if (Test-Path $env:UV_CACHE_DIR) { Remove-Item $env:UV_CACHE_DIR -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 if (-not $Quiet) { Write-Host "`n  $($Texts.title)`n  $($Texts.credit)`n" }
 $current = 'windows'
 try {
+    if ($UpdateFor) {
+        # From a copy of the components in use, so that only what changed is downloaded.
+        $current = 'packages'
+        robocopy (Join-Path $App '.venv') $Venv /MIR /R:2 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        Install-Uv; Install-Python; Install-Packages
+        Remove-Cache
+        exit 0
+    }
     Test-Computer
     $current = 'tools'; Install-Uv
     $current = 'python'; Install-Python
@@ -230,8 +245,8 @@ try {
     $current = 'account'
     if (Invoke-Steps) { exit 1 }
     $current = 'shortcut'; New-Shortcut
-    $cache = $env:UV_CACHE_DIR
-    if (Test-Path $cache) { Remove-Item $cache -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-Cache
+    Remove-Item (Join-Path $Root '.update\needs-installer') -ErrorAction SilentlyContinue
     Send 'all' 'ok' 'doneQuiet'
     if (-not $Quiet) {
         Write-Host "`n  $($Texts.doneTitle). $($Texts.doneQuiet)`n" -ForegroundColor Green
